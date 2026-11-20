@@ -205,12 +205,25 @@
     const mine = $('.wx-mine'), btn = mine.querySelector('button');
     // fixed decimals, a real minus sign, and never "-0"
     const fmt = (n, d = 0) => (Math.abs(n) < 0.5 / 10 ** d ? 0 : n).toFixed(d).replace('-', '−');
-    const show = async (lat, lon, label) => {
+    // Open-Meteo sometimes hangs or drops a request, so try three times
+    // before giving up.
+    const getF = async (lat, lon) => {
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m&temperature_unit=fahrenheit`;
-      const res = await fetch(url, AbortSignal.timeout ? { signal: AbortSignal.timeout(8000) } : {});
-      if (!res.ok) throw new Error(`${res.status} from Open-Meteo`);
-      const f = (await res.json())?.current?.temperature_2m;
-      if (typeof f !== 'number') throw new Error('no temperature from Open-Meteo');
+      for (let i = 0; ; i++) {
+        try {
+          const res = await fetch(url, AbortSignal.timeout ? { signal: AbortSignal.timeout(6000) } : {});
+          if (!res.ok) throw new Error(`${res.status} from Open-Meteo`);
+          const f = (await res.json())?.current?.temperature_2m;
+          if (typeof f !== 'number') throw new Error('no temperature from Open-Meteo');
+          return f;
+        } catch (e) {
+          if (i >= 2) throw e;
+          await new Promise(r => setTimeout(r, 1500 * (i + 1)));
+        }
+      }
+    };
+    const show = async (lat, lon, label) => {
+      const f = await getF(lat, lon);
       const t = ((f - 32) * 5 / 9 - 20) / 2.278; // °F to °C, then (°C - 20) / 2.278
       $('.wx-n').textContent = fmt(t, 1);
       $('.wx-t').classList.remove('wait');
@@ -235,7 +248,7 @@
     btn.addEventListener('click', () => {
       btn.disabled = true;
       btn.textContent = 'locating…';
-      visitor().then(() => { mine.hidden = true; }, () => { mine.hidden = true; });
+      visitor().then(() => { mine.hidden = true; }, e => { console.warn('Weather did not load:', e); mine.hidden = true; });
     });
 
     // Never ask on page load. Only check whether the answer is already yes.
@@ -246,7 +259,7 @@
     state.then(s => {
       if (s !== 'prompt') mine.hidden = true;
       return s === 'granted' ? visitor().catch(town) : town();
-    }).catch(() => {});
+    }).catch(e => console.warn('Weather did not load:', e));
   }
 
   // Newest songs: click one to load it into the player above.
