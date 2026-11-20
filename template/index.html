@@ -56,13 +56,15 @@
       <h2 id="h-weather">{{name}}'s Weather <button type="button" class="wx-help" popovertarget="wx-scale" aria-label="What's °T?">?</button></h2>
       <div class="wx" aria-live="polite">
         <div class="wx-row">
-          <p class="wx-t wait"><span class="wx-n">––.–</span><abbr title="°T = (K − 293.15) ÷ 2.278">°T</abbr></p>
+          <div class="wx-main">
+            <p class="wx-t wait"><span class="wx-n">––.–</span><abbr title="°T = (K − 293.15) ÷ 2.278">°T</abbr></p>
+            <p class="wx-fc">–°F · –°C</p>
+          </div>
           <div class="wx-side">
             <p class="wx-wear">&nbsp;</p>
             <p class="wx-where"><span class="wx-place">in {{weather_place}}</span><span class="wx-mine"> · <button type="button">use mine</button></span></p>
           </div>
         </div>
-        <p class="wx-fc">–°F · –°C</p>
       </div>
     </section>
 

@@ -119,14 +119,19 @@ body[data-effect="pixels"]::after, body[data-effect="stars"]::after {
 
 .url p { font-weight: 700; word-break: break-all; }
 
-/* weather, in degrees T: big T on the left, what to wear and place beside it, F and C under it */
-.wx-row { display: flex; align-items: center; gap: 14px; }
+/* weather, in degrees T: big T on the left with F and C centered under it, what to wear and place beside it */
+.wx-row { display: flex; align-items: flex-start; gap: 14px; }
 .wx p { margin: 0; }
-/* sized up front for the widest reading, so filling it in never moves anything */
-.wx-t { flex: none; min-width: 3.65em; font-size: 32px; font-weight: 700; line-height: 1; color: var(--bright); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+/* The T column is sized up front for the widest reading (3.65em of the big number),
+   so filling it in never moves anything. Its one track hugs the reading, so F and C
+   center under the number while the number stays on the left. */
+.wx-main { flex: none; min-width: calc(3.65 * 32px); display: grid; justify-content: start; justify-items: center; }
+.wx-t { font-size: 32px; font-weight: 700; line-height: 1; color: var(--bright); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .wx-t.wait .wx-n { color: var(--line); } /* dim dashes until the reading comes in */
 .wx-t abbr { text-decoration: none; font-weight: 400; color: var(--text); cursor: help; }
-.wx-side { min-width: 0; }
+/* the side lines center on the big number (32px tall), not on the whole column */
+.wx-side { min-width: 0; height: 32px; display: flex; flex-direction: column; justify-content: center; }
+.wx-side > p { flex: none; }
 .wx-wear, .wx-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wx-wear { font-size: 13px; font-weight: 700; color: var(--text); }
 .wx-where { font-size: 12px; color: var(--muted); }
