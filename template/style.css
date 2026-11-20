@@ -119,7 +119,7 @@ body[data-effect="pixels"]::after, body[data-effect="stars"]::after {
 
 .url p { font-weight: 700; word-break: break-all; }
 
-/* weather, in degrees T: big T on the left, F, C and place beside it */
+/* weather, in degrees T: big T on the left, what to wear and place beside it, F and C under it */
 .wx-row { display: flex; align-items: center; gap: 14px; }
 .wx p { margin: 0; }
 /* sized up front for the widest reading, so filling it in never moves anything */
@@ -127,11 +127,11 @@ body[data-effect="pixels"]::after, body[data-effect="stars"]::after {
 .wx-t.wait .wx-n { color: var(--line); } /* dim dashes until the reading comes in */
 .wx-t abbr { text-decoration: none; font-weight: 400; color: var(--text); cursor: help; }
 .wx-side { min-width: 0; }
-.wx-fc, .wx-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.wx-fc { font-size: 13px; font-weight: 700; color: var(--text); }
+.wx-wear, .wx-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-wear { font-size: 13px; font-weight: 700; color: var(--text); }
 .wx-where { font-size: 12px; color: var(--muted); }
-/* what to wear: always on the page (blank until the reading comes in) so the box never changes height */
-.wx .wx-wear { margin-top: 8px; font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* F and C: always on the page (dashes until the reading comes in) so the box never changes height */
+.wx .wx-fc { margin-top: 8px; font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .wx-where button { font: inherit; color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: #666; text-underline-offset: 2px; }
 .wx-where button:hover { color: var(--bright); text-decoration-color: var(--bright); }
 .wx-where button:disabled { cursor: default; text-decoration: none; }

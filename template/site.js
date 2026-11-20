@@ -232,7 +232,7 @@
         pop.querySelector('.wx-pop-now').innerHTML = '';
         pop.querySelector('.wx-pop-now').append(`Right now ${label}: `, Object.assign(document.createElement('strong'), { textContent: `${fmt(t, 1)}°T` }));
         pop.querySelector('.wx-meter').style.setProperty('--now', Math.max(-10, Math.min(10, t)).toFixed(2));
-        // under the number: the clothes from the scale row closest to this reading
+        // beside the number: the clothes from the scale row closest to this reading
         const rows = [...pop.querySelectorAll('.wx-meter li[data-wear]')];
         const near = rows.reduce((a, b) => Math.abs(parseFloat(b.style.getPropertyValue('--t')) - t) < Math.abs(parseFloat(a.style.getPropertyValue('--t')) - t) ? b : a, rows[0]);
         if (near) $('.wx-wear').textContent = `${near.dataset.wear} weather`;
