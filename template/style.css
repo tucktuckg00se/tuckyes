@@ -129,11 +129,12 @@ body[data-effect="pixels"]::after, body[data-effect="stars"]::after {
 .wx-t { font-size: 32px; font-weight: 700; line-height: 1; color: var(--bright); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .wx-t.wait .wx-n { color: var(--line); } /* dim dashes until the reading comes in */
 .wx-t abbr { text-decoration: none; font-weight: 400; color: var(--text); cursor: help; }
-/* the side lines center on the big number (32px tall), not on the whole column */
-.wx-side { min-width: 0; height: 32px; display: flex; flex-direction: column; justify-content: center; }
+/* the side lines center on the big number (32px tall), not on the whole column;
+   a long what-to-wear wraps onto more lines and the column grows down instead of cutting it off */
+.wx-side { min-width: 0; min-height: 32px; display: flex; flex-direction: column; justify-content: center; }
 .wx-side > p { flex: none; }
-.wx-wear, .wx-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wx-wear { font-size: 13px; font-weight: 700; color: var(--text); }
+.wx-where { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-wear { font-size: 13px; font-weight: 700; line-height: 1.3; color: var(--text); }
 .wx-where { font-size: 12px; color: var(--muted); }
 /* F and C: always on the page (dashes until the reading comes in) so the box never changes height */
 .wx .wx-fc { margin-top: 8px; font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
