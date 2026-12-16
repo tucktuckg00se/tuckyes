@@ -48,7 +48,13 @@ function parse(src) {
         continue;
       }
       const kv = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(raw);
-      if (kv) { key = kv[1]; data[key] = kv[2].trim() === '' ? '' : unquote(kv[2]); }
+      if (kv) {
+        key = kv[1];
+        // "layout:   # big, row, ..." is a YAML comment, not the value. Only a
+        // # with a space after it counts, so "#030304" stays a color.
+        const v = /^['"]/.test(kv[2]) ? kv[2] : kv[2].replace(/(^|\s)#(\s.*)?$/, '');
+        data[key] = v.trim() === '' ? '' : unquote(v);
+      }
     }
   }
   return { data, body: body.trim() };
@@ -71,6 +77,27 @@ function src(p, rel) {
 const FULL = 1600;
 const RASTER = /\.(jpe?g|png|webp|avif|tiff?)$/i;
 const thumbJobs = new Map();
+const sharp = await import('sharp').then(m => m.default, () => { warn('sharp is not installed; copying images at full size'); return null; });
+
+// Width and height of each photo in content/media, read before any HTML is
+// written so <img> tags can carry their size and the page doesn't jump while
+// photos load. Rotated phone photos (EXIF orientation 5-8) swap the two.
+const dims = new Map();
+async function readDims() {
+  const from = path.join(CONTENT, 'media');
+  if (!sharp || !(await exists(from))) return;
+  const names = (await readdir(from, { withFileTypes: true })).filter(e => e.isFile() && RASTER.test(e.name)).map(e => e.name);
+  await Promise.all(names.map(async name => {
+    try {
+      const { width, height, orientation } = await sharp(path.join(from, name)).metadata();
+      if (width && height) dims.set(name, orientation >= 5 ? { w: height, h: width } : { w: width, h: height });
+    } catch { /* buildMedia warns about unreadable files */ }
+  }));
+}
+const dimsOf = p => {
+  const name = String(p || '').replace(/^\/+/, '').replace(/^media\//, '');
+  return name.includes('/') ? null : dims.get(name) || null;
+};
 function thumb(p, size, rel) {
   if (!p || /^https?:\/\//.test(p) || p.replace(/^\/+/, '').includes('/') || !RASTER.test(p)) return src(p, rel);
   const out = `_thumbs/${size}/${p.replace(/\.[^.]+$/, '')}.webp`;
@@ -79,8 +106,6 @@ function thumb(p, size, rel) {
 }
 async function buildMedia() {
   const from = path.join(CONTENT, 'media'), to = path.join(OUT, 'media');
-  let sharp = null;
-  try { sharp = (await import('sharp')).default; } catch { warn('sharp is not installed; copying images at full size'); }
   await mkdir(to, { recursive: true });
   const names = (await exists(from)) ? (await readdir(from, { withFileTypes: true })).filter(e => e.isFile()).map(e => e.name) : [];
   await Promise.all(names.map(async name => {
@@ -88,9 +113,9 @@ async function buildMedia() {
     if (!sharp || !RASTER.test(name)) return cp(a, b);
     try {
       const img = sharp(a, { failOn: 'none' }).rotate();
-      const { width = 0, height = 0 } = await sharp(a).metadata();
+      const { w = 0, h = 0 } = dims.get(name) || {};
       const bytes = (await readFile(a)).length;
-      if (Math.max(width, height) <= FULL && bytes <= 400_000) return cp(a, b);
+      if (Math.max(w, h) <= FULL && bytes <= 400_000) return cp(a, b);
       const resized = img.resize({ width: FULL, height: FULL, fit: 'inside', withoutEnlargement: true });
       const ext = name.split('.').pop().toLowerCase();
       const outBuf = await (ext === 'png' ? resized.png({ compressionLevel: 9, palette: true, quality: 90 })
@@ -110,15 +135,18 @@ async function buildMedia() {
   }));
 }
 
+// Obsidian hides %% comments %% when reading a note, so the site does too.
+const stripComments = text => String(text || '').replace(/%%[\s\S]*?%%/g, '');
+
 // Markdown with Obsidian extras: ![[image.png]] embeds and [[links]].
 function md(text, rel, { inline = false } = {}) {
-  const t = String(text || '')
+  const t = stripComments(text)
     .replace(/!\[\[([^\]|]+?)(?:\|([^\]]*))?\]\]/g, (_, file, alt) => `![${(alt && !/^\d+$/.test(alt)) ? alt : ''}](${src(file.trim(), rel)})`)
     .replace(/\[\[([^\]|]+?)(?:\|([^\]]*))?\]\]/g, (_, page, label) => label || page);
   return inline ? marked.parseInline(t) : marked.parse(t);
 }
 
-const plain = text => String(text || '')
+const plain = text => stripComments(text)
   .replace(/!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)/g, '')
   .replace(/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g, (_, a, b) => b || a)
   .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -127,13 +155,126 @@ const plain = text => String(text || '')
 const fmtDate = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const isoDate = d => d.toISOString().slice(0, 10);
 
-function photo(file, alt, rel, size = 0) {
+// --ar on the figure is the photo's shape (width / height), for layouts that
+// keep photos uncropped. Thumbnails are square crops, so they skip it.
+function photo(file, alt, rel, size = 0, cls = '') {
   const full = src(file, rel), shown = size ? thumb(file, size, rel) : full;
-  return `<figure><button type="button"><img src="${esc(shown)}"${shown !== full ? ` data-full="${esc(full)}"` : ''} alt="${esc(alt)}" loading="lazy" onerror="this.closest('figure').classList.add('gone')"></button></figure>`;
+  const d = shown === full ? dimsOf(file) : null;
+  const attrs = (cls ? ` class="${cls}"` : '') + (d ? ` style="--ar:${+(d.w / d.h).toFixed(4)}"` : '');
+  return `<figure${attrs}><button type="button"><img src="${esc(shown)}"${shown !== full ? ` data-full="${esc(full)}"` : ''}${d ? ` width="${d.w}" height="${d.h}"` : ''} alt="${esc(alt)}" loading="lazy" onerror="this.closest('figure').classList.add('gone')"></button></figure>`;
 }
 function photos(items, rel) {
   if (!items.length) return '';
   return `<div class="photos">${items.map(s => { const [f, a = ''] = splitPipe(s); return photo(f, a, rel); }).join('')}</div>`;
+}
+
+// ---------- photo sets in posts ----------
+// Photos on lines of their own, with only blank lines between them, show
+// together as a set. A set's layout comes from an Obsidian callout around it
+// ("> [!row]"), else "layout:" at the top of the post, else how many photos
+// it has: 1 big, 2-3 a row, 4 or more a grid.
+const LAYOUTS = ['big', 'row', 'grid', 'carousel', 'mosaic'];
+const IMAGE = /\.(jpe?g|png|webp|avif|gif|svg)$/i;
+const EMBED = /!\[\[([^\]|]+?)(?:\|([^\]]*))?\]\]|!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+
+// The photos on a line, or null if the line has anything else on it.
+function photoLine(line) {
+  const items = [];
+  let other = false;
+  const rest = line.replace(EMBED, (m, file, alt, mdAlt, url) => {
+    if (file && !IMAGE.test(file.trim())) { other = true; return m; } // ![[Some note]] isn't a photo
+    const a = file ? (alt && !/^\d+(x\d+)?$/.test(alt.trim()) ? alt.trim() : '') : mdAlt;
+    items.push({ file: (file || url).trim(), alt: a });
+    return '';
+  });
+  return items.length && !other && !rest.trim() ? items : null;
+}
+
+function pickLayout(name, count) {
+  let l = String(name || '').trim().toLowerCase();
+  if (!LAYOUTS.includes(l)) l = count <= 1 ? 'big' : count <= 3 ? 'row' : 'grid';
+  if (count === 1) return 'big';
+  if (l === 'mosaic' && count < 3) return 'row';
+  return l;
+}
+
+// Splits a set into rows of at most 3 that are as even as possible: 4 is 2+2, 5 is 3+2.
+function rowsOf3(items) {
+  const rows = [];
+  for (let k = 0, left = Math.ceil(items.length / 3); left > 0; left--) {
+    const n = Math.ceil((items.length - k) / left);
+    rows.push(items.slice(k, k += n));
+  }
+  return rows;
+}
+
+function renderSet(items, layout, rel, caption = '') {
+  if (!items.length) return '';
+  const l = pickLayout(layout, items.length);
+  const fig = (it, cls = '') => photo(it.file, it.alt, rel, 0, cls);
+  let inner, style = '';
+  if (l === 'row') {
+    inner = rowsOf3(items).map(r => `<div class="line">${r.map(it => fig(it)).join('')}</div>`).join('');
+  } else if (l === 'mosaic') {
+    // A 6-column grid. The first photo takes 4 columns and 2 rows with two
+    // small ones stacked beside it; the rest go underneath in rows of 3, or
+    // of 2 (wider tiles) so no row is left with one. With exactly 4, the big
+    // photo goes across the top and the other 3 sit under it.
+    if (items.length === 4) inner = fig(items[0], 'top') + items.slice(1).map(it => fig(it)).join('');
+    else inner = fig(items[0]) + items.slice(1, 3).map(it => fig(it)).join('')
+      + rowsOf3(items.slice(3)).map(r => r.map(it => fig(it, r.length === 2 ? 'w3' : '')).join('')).join('');
+  } else {
+    inner = items.map(it => fig(it)).join('');
+    if (l === 'carousel') {
+      // The frame takes the first photo's shape, kept between 4:5 and 16:9.
+      const d = dimsOf(items[0].file);
+      style = ` style="--frame:${d ? +Math.min(16 / 9, Math.max(0.8, d.w / d.h)).toFixed(4) : 1.3333}"`;
+    }
+  }
+  const cap = caption ? `<p class="set-cap">${md(caption, rel, { inline: true })}</p>` : '';
+  return `<div class="photos ${l}"${style}>${inner}</div>${cap}`;
+}
+
+// A post's body with its photo sets laid out. Text between sets goes through
+// md() as usual; photos in the middle of a sentence stay where they are.
+function postBody(text, rel, layout, extra = []) {
+  const lines = stripComments(text).split(/\r?\n/);
+  const out = [];
+  let buf = [], set = null, fence = null;
+  const flushText = () => { if (buf.join('').trim()) out.push(md(buf.join('\n'), rel)); buf = []; };
+  const flushSet = () => { if (set) out.push(renderSet(set, layout, rel)); set = null; };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (fence) { buf.push(line); if (line.trim().startsWith(fence)) fence = null; continue; }
+    const f = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (f) { flushSet(); fence = f[1]; buf.push(line); continue; }
+
+    // > [!row] Optional caption
+    // > ![[a.jpg]]
+    const call = /^\s*>\s*\[!([A-Za-z]+)\][+-]?\s*(.*)$/.exec(line);
+    if (call && LAYOUTS.includes(call[1].toLowerCase())) {
+      const head = photoLine(call[2]);
+      const items = head || [], words = [];
+      for (; i + 1 < lines.length && /^\s*>/.test(lines[i + 1]); i++) {
+        const inner = lines[i + 1].replace(/^\s*>\s?/, '');
+        const ps = photoLine(inner);
+        if (ps) items.push(...ps); else words.push(inner);
+      }
+      flushSet(); flushText();
+      out.push(renderSet(items, call[1], rel, head ? '' : call[2].trim()));
+      if (words.join('').trim()) out.push(md(words.join('\n'), rel));
+      continue;
+    }
+
+    const ps = photoLine(line);
+    if (ps) { if (!set) { flushText(); set = []; } set.push(...ps); continue; }
+    if (set && !line.trim()) continue;
+    flushSet();
+    buf.push(line);
+  }
+  flushSet(); flushText();
+  if (extra.length) out.push(renderSet(extra, layout, rel));
+  return out.join('');
 }
 
 async function readDir(dir) {
@@ -351,10 +492,12 @@ function renderStatus(latest) {
     : `<p class="login">Last login: ${fmtDate(latest.date)}</p>`;
 }
 
+// Photos listed under "images:" at the top of a post become one more set.
+const listedPhotos = n => list(n.data.images).concat(list(n.data.image)).map(s => { const [file, alt = ''] = splitPipe(s); return { file, alt }; });
+
 function renderPost(n, rel) {
-  const pics = list(n.data.images).concat(list(n.data.image));
   const mood = n.data.mood ? ` <span class="post-mood">mood: ${esc(n.data.mood)}</span>` : '';
-  return `<article class="post" id="${esc(n.slug)}"><p class="post-when"><time datetime="${isoDate(n.date)}">${fmtDate(n.date)}</time>${mood}</p><div class="post-body">${md(n.body, rel)}${photos(pics, rel)}</div></article>`;
+  return `<article class="post" id="${esc(n.slug)}"><p class="post-when"><time datetime="${isoDate(n.date)}">${fmtDate(n.date)}</time>${mood}</p><div class="post-body">${postBody(n.body, rel, n.data.layout, listedPhotos(n))}</div></article>`;
 }
 
 function renderMade(items, stats, rel) {
@@ -445,8 +588,7 @@ function renderRecipe(r, rel) {
 function feed(site, posts) {
   const items = posts.slice(0, 30).map(n => {
     const link = `${site.url}/posts/index.html#${n.slug}`;
-    const pics = list(n.data.images).concat(list(n.data.image));
-    const html = md(n.body, site.url + '/') + photos(pics, site.url + '/');
+    const html = postBody(n.body, site.url + '/', n.data.layout, listedPhotos(n));
     const t = plain(n.body);
     const title = (t.length > 80 ? t.slice(0, 77).replace(/\s+\S*$/, '') + '...' : t) || fmtDate(n.date);
     return `<item><title>${esc(title)}</title><link>${link}</link><guid isPermaLink="true">${link}</guid><pubDate>${n.date.toUTCString()}</pubDate><description><![CDATA[${html}]]></description></item>`;
@@ -483,7 +625,12 @@ const [posts, madeRaw, mdComments, recipesRaw, introSrc, meetSrc, interestsSrc, 
 const made = madeRaw.sort((a, b) => (parseFloat(a.data.order) || 99) - (parseFloat(b.data.order) || 99) || a.name.localeCompare(b.name));
 const recipes = loadRecipes(recipesRaw);
 const friends = lines(friendsSrc).map(splitPipe).filter(f => f[0]);
-const shown = posts.filter(n => n.body || list(n.data.images).length || n.data.image);
+const shown = posts.filter(n => stripComments(n.body).trim() || list(n.data.images).length || n.data.image);
+for (const n of shown) {
+  const l = String(n.data.layout || '').trim().toLowerCase();
+  if (l && !LAYOUTS.includes(l)) warn(`${n.name}: layout "${n.data.layout}" isn't one of ${LAYOUTS.join(', ')}; each set picks its own`);
+}
+await readDims();
 
 // Comments: the ones pasted into content/comments always show. With
 // "comments: github" in site.md, approved GitHub issues show too, and

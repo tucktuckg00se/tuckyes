@@ -284,15 +284,54 @@
     });
   }
 
-  // Click a photo to see it bigger.
+  // Carousels: Prev / Next buttons and a "2 / 5" count under the strip.
+  // Without this the strip still swipes.
+  const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+  document.querySelectorAll('.photos.carousel').forEach(strip => {
+    const count = () => strip.querySelectorAll('figure:not(.gone)').length;
+    if (count() < 2) return;
+    const nav = document.createElement('div');
+    nav.className = 'car-nav';
+    nav.innerHTML = '<button type="button" aria-label="Previous photo">&lsaquo;</button><span aria-live="polite"></span><button type="button" aria-label="Next photo">&rsaquo;</button>';
+    const [prev, num, next] = nav.children;
+    strip.after(nav);
+    const at = () => Math.min(count() - 1, Math.round(strip.scrollLeft / (strip.clientWidth || 1)));
+    const go = i => strip.scrollTo({ left: Math.max(0, Math.min(count() - 1, i)) * strip.clientWidth, behavior: smooth() });
+    const update = () => { const i = at(), n = count(); num.textContent = `${i + 1} / ${n}`; prev.disabled = i === 0; next.disabled = i === n - 1; };
+    prev.addEventListener('click', () => go(at() - 1));
+    next.addEventListener('click', () => go(at() + 1));
+    strip.addEventListener('scroll', () => requestAnimationFrame(update), { passive: true });
+    strip.addEventListener('keydown', e => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); go(at() + (e.key === 'ArrowRight' ? 1 : -1)); }
+    });
+    update();
+  });
+
+  // Click a photo to see it bigger. Photos in the same set step with the
+  // arrows or the arrow keys.
   const dlg = document.querySelector('dialog.lb');
   if (!dlg) return;
   const dImg = dlg.querySelector('img'), dCap = dlg.querySelector('.cap');
-  document.querySelectorAll('.photos button').forEach(b => b.addEventListener('click', () => {
-    const img = b.querySelector('img');
+  const step = dlg.querySelector('.step'), dNum = dlg.querySelector('.num');
+  let set = [], cur = 0;
+  const show = i => {
+    cur = (i + set.length) % set.length;
+    const img = set[cur].querySelector('img');
     dImg.src = img.dataset.full || img.currentSrc || img.src; dImg.alt = img.alt; dCap.textContent = img.alt;
+    if (step) { step.hidden = set.length < 2; dNum.textContent = `${cur + 1} / ${set.length}`; }
+  };
+  document.querySelectorAll('.photos button').forEach(b => b.addEventListener('click', () => {
+    set = [...b.closest('.photos').querySelectorAll('figure:not(.gone) button')];
+    show(Math.max(0, set.indexOf(b)));
     if (typeof dlg.showModal === 'function') dlg.showModal();
   }));
+  if (step) {
+    dlg.querySelector('.prev').addEventListener('click', () => show(cur - 1));
+    dlg.querySelector('.next').addEventListener('click', () => show(cur + 1));
+    dlg.addEventListener('keydown', e => {
+      if (set.length > 1 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); show(cur + (e.key === 'ArrowRight' ? 1 : -1)); }
+    });
+  }
   dlg.querySelector('.close').addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 })();

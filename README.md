@@ -18,7 +18,28 @@ Pulled the first print off the new block. Messy, but I like it.
 
 `date` can stay empty if the file name starts with the date. Commit and push. The newest posts show on your profile, and all of them are on the Posts page. Your newest post also sets "Last login" ("Online now!" if it's from the last two days), and its `mood:` becomes your mood.
 
-**Photos:** put them in `content/media/` and embed them with `![[file name.jpg]]`. In Obsidian, just paste or drag the photo into the note.
+**Photos:** put them in `content/media/` itself (not a subfolder) and embed them with `![[file name.jpg]]`. In Obsidian, just paste or drag the photo into the note.
+
+**Photo layouts:** photos on their own lines, with nothing but blank lines between them, show together as a set. Each set gets a layout:
+
+| Layout | What it looks like |
+| --- | --- |
+| `big` | One photo at the full width of the post, not cropped. |
+| `row` | Photos side by side at the same height, not cropped. More than 3 wrap onto more rows. |
+| `grid` | Small tiles cropped to the same shape. |
+| `carousel` | One photo at a time. Swipe, or use the arrows under it. |
+| `mosaic` | The first photo large, the rest as small tiles beside and under it. Needs 3 or more. |
+
+On its own, a set picks by count: 1 photo is `big`, 2–3 a `row`, 4 or more a `grid`. Put `layout: carousel` (or any of the others) at the top of the note to set every set in that post. To give just one set its own look, wrap it in an Obsidian callout with the layout's name. Anything after the name shows as a caption:
+
+```markdown
+> [!mosaic] The whole edition, drying
+> ![[print 1.jpg]]
+> ![[print 2.jpg]]
+> ![[print 3.jpg]]
+```
+
+A photo in the middle of a sentence stays inline. Click any photo in a set to see it bigger, and use the arrows or arrow keys to go through the rest of that set. The post template lists all of this in a `%% comment %%`, which Obsidian and the site both hide.
 
 **Ignored files:** anything starting with `_` is skipped, files and folders alike. That's why each folder's `_template.md` never shows up, and it's a handy place for drafts: `content/posts/_drafts/`.
 

@@ -238,9 +238,43 @@ body[data-effect="pixels"]::after, body[data-effect="stars"]::after {
 .photos button { all: unset; box-sizing: border-box; display: block; width: 100%; cursor: zoom-in; border: 1px solid var(--line); background: #1a1a1a; }
 .photos button:hover { border-color: #777; }
 .photos button:focus-visible { outline: 2px solid var(--bright); outline-offset: 2px; }
-.photos img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.photos img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; }
 .gone { display: none !important; }
 .photos:not(:has(figure:not(.gone))) { display: none; }
+
+/* photo layouts in posts (see postBody in build.mjs). --ar is a photo's width / height. */
+.photos.big { display: block; }
+.photos.big button { width: fit-content; max-width: 100%; }
+.photos.big img { width: auto; max-width: 100%; max-height: 75vh; aspect-ratio: auto; }
+
+.photos.row { display: block; }
+.photos.row .line { display: flex; gap: 6px; }
+.photos.row .line + .line { margin-top: 6px; }
+.photos.row figure { flex: var(--ar, 1.3333) 1 0; min-width: 0; }
+.photos.row img { aspect-ratio: var(--ar, 4 / 3); }
+
+.photos.mosaic { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.photos.mosaic figure { grid-column: span 2; }
+.photos.mosaic img { aspect-ratio: 1; }
+.photos.mosaic figure:first-child { grid-column: span 4; grid-row: span 2; position: relative; }
+.photos.mosaic figure:first-child button { position: absolute; inset: 0; }
+.photos.mosaic figure:first-child img { height: 100%; aspect-ratio: auto; }
+.photos.mosaic figure.w3 { grid-column: span 3; } .photos.mosaic .w3 img { aspect-ratio: 3 / 2; }
+.photos.mosaic figure.top { grid-column: span 6; grid-row: auto; position: static; }
+.photos.mosaic figure.top button { position: static; }
+.photos.mosaic figure.top img { height: auto; aspect-ratio: 16 / 9; }
+
+.photos.carousel { display: flex; gap: 0; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; border: 1px solid var(--line); background: #1a1a1a; }
+.photos.carousel::-webkit-scrollbar { display: none; }
+.photos.carousel figure { flex: 0 0 100%; scroll-snap-align: center; }
+.photos.carousel button { border: 0; }
+.photos.carousel img { aspect-ratio: var(--frame, 4 / 3); object-fit: contain; }
+.car-nav { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.car-nav button { font: 700 12px var(--font); background: var(--head); color: var(--bright); border: 1px solid var(--line); padding: 2px 10px; cursor: pointer; }
+.car-nav button:disabled { opacity: .35; cursor: default; }
+
+.set-cap { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+.post-body .photos + p, .post-body .set-cap + p { margin-top: 8px; }
 
 /* comments: name on the left, words on the right */
 .comment { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 3px; margin: 0 0 3px; font-size: 13px; }
@@ -284,6 +318,9 @@ dialog.lb { border: 1px solid var(--line); padding: 10px; background: #0d0d0d; c
 dialog.lb::backdrop { background: rgba(0, 0, 0, .9); }
 dialog.lb img { display: block; max-width: 100%; max-height: 78vh; margin: 0 auto; }
 dialog.lb .bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 8px; font-size: 13px; }
+dialog.lb .cap { flex: 1; min-width: 0; }
+dialog.lb .step { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+dialog.lb .step[hidden] { display: none; }
 dialog.lb button { font: 700 13px var(--font); background: var(--head); color: var(--bright); border: 1px solid var(--line); padding: 4px 12px; cursor: pointer; }
 
 /* ---------- smaller screens ---------- */
