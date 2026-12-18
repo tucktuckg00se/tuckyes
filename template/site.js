@@ -272,11 +272,13 @@
     a.parentElement.classList.add('on');
   }));
 
-  // "Forward to Friend" copies the link.
+  // "Forward to Friend" copies the link: the page's canonical address when it
+  // has one, so a copied link never ends in index.html.
   const share = document.getElementById('share');
   if (share) {
     share.addEventListener('click', async () => {
-      const url = location.href.split('#')[0];
+      const canon = document.querySelector('link[rel="canonical"]');
+      const url = canon ? canon.href : location.href.split('#')[0];
       const label = share.querySelector('span') || share;
       try { await navigator.clipboard.writeText(url); label.textContent = 'Link copied!'; }
       catch (e) { label.textContent = url; }

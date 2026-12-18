@@ -308,6 +308,7 @@ async function loadSite() {
     github: data.github || '',
     letterboxd: data.letterboxd || '',
     headline: data.headline || '',
+    description: data.description || '',
     location: data.location || '',
     weather: (() => {
       if (!data.weather) return null;
@@ -573,9 +574,9 @@ function renderCookbook(recipes, rel) {
 function renderCookbookBox(recipes, rel, max = 15) {
   if (recipes.length <= max) return renderCookbook(recipes, rel);
   const cats = categoriesOf(recipes);
-  const all = `<p class="viewall"><a href="${rel}cookbook/index.html">See all ${recipes.length} recipes</a></p>`;
+  const all = `<p class="viewall"><a href="${rel}cookbook/">See all ${recipes.length} recipes</a></p>`;
   if (cats.length === 1 && cats[0] === '') return renderRecipeList(recipes.slice(0, max), rel) + all;
-  return `<ul class="recipes">${cats.map(c => `<li><a href="${rel}cookbook/index.html#cat-${esc(slugify(c || 'more'))}">${esc(c || 'Everything else')}</a> (${recipes.filter(r => r.category === c).length})</li>`).join('')}</ul>${all}`;
+  return `<ul class="recipes">${cats.map(c => `<li><a href="${rel}cookbook/#cat-${esc(slugify(c || 'more'))}">${esc(c || 'Everything else')}</a> (${recipes.filter(r => r.category === c).length})</li>`).join('')}</ul>${all}`;
 }
 
 function renderRecipe(r, rel) {
@@ -587,7 +588,7 @@ function renderRecipe(r, rel) {
 
 function feed(site, posts) {
   const items = posts.slice(0, 30).map(n => {
-    const link = `${site.url}/posts/index.html#${n.slug}`;
+    const link = `${site.url}/posts/#${n.slug}`;
     const html = postBody(n.body, site.url + '/', n.data.layout, listedPhotos(n));
     const t = plain(n.body);
     const title = (t.length > 80 ? t.slice(0, 77).replace(/\s+\S*$/, '') + '...' : t) || fmtDate(n.date);
@@ -600,6 +601,132 @@ ${items}
 </channel></rss>
 `;
 }
+
+// ---------- search engines and link previews ----------
+// None of this shows on the page. It goes in <head>, robots.txt and
+// sitemap.xml, and uses the full name where the page itself says "Tucker".
+// Each page has one address (its canonical URL): /, /posts/, /cookbook/,
+// /friends/ and /cookbook/<recipe>.html. Internal links use the same forms.
+
+const SITE_NAME = 'tuckyes';
+
+// About n characters of text, cut at a word.
+const clip = (s, n = 160) => s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '').replace(/[\s,;:.!?&·-]+$/, '') + '…';
+const sentence = s => (s = String(s || '').trim()) && (/[.!?…]["”’)]*$/.test(s) ? s : s + '.');
+const ld = obj => `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`;
+
+// The <head> tags for one page. "at" is its path, like "/cookbook/".
+// Without an image of its own, link previews show the portrait.
+function meta(site, { at, title, description, image = '', imageAlt = '', type = 'website', jsonld = [] }) {
+  const url = site.url + at;
+  const pic = image || (site.portrait ? src(site.portrait, site.url + '/') : '');
+  return [
+    `<link rel="canonical" href="${esc(url)}">`,
+    `<meta name="description" content="${esc(description)}">`,
+    `<meta property="og:type" content="${type}">`,
+    `<meta property="og:site_name" content="${SITE_NAME}">`,
+    `<meta property="og:url" content="${esc(url)}">`,
+    `<meta property="og:title" content="${esc(title)}">`,
+    `<meta property="og:description" content="${esc(description)}">`,
+    ...(pic ? [`<meta property="og:image" content="${esc(pic)}">`, `<meta property="og:image:alt" content="${esc(image ? imageAlt : site.fullName)}">`] : []),
+    `<meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">`,
+    ...jsonld.map(ld),
+  ].join('\n');
+}
+
+// The trail of links at the top of a subpage, for search results. Each step is [name, path].
+const breadcrumbs = (site, steps) => ({
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: steps.map(([name, at], i) => ({ '@type': 'ListItem', position: i + 1, name, item: site.url + at })),
+});
+
+function profileLD(site) {
+  const id = s => `${site.url}/#${s}`;
+  const sameAs = [site.github && `https://github.com/${site.github}`, site.letterboxd && `https://letterboxd.com/${site.letterboxd}/`].filter(Boolean);
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'WebSite', '@id': id('website'), name: SITE_NAME, alternateName: site.url.replace(/^https?:\/\//, ''), url: site.url + '/' },
+      { '@type': 'ProfilePage', '@id': id('page'), url: site.url + '/', name: `${site.fullName}'s profile`, isPartOf: { '@id': id('website') }, mainEntity: { '@id': id('person') } },
+      {
+        '@type': 'Person', '@id': id('person'), name: site.fullName, url: site.url + '/',
+        ...(site.portrait ? { image: src(site.portrait, site.url + '/') } : {}),
+        ...(site.headline ? { description: site.headline } : {}),
+        ...(site.location ? { homeLocation: { '@type': 'Place', name: site.location } } : {}),
+        ...(sameAs.length ? { sameAs } : {}),
+      },
+    ],
+  };
+}
+
+// A recipe's ingredients and steps, from the list items under its
+// "Ingredients" and "Steps" (or Instructions, Directions, Method) headings.
+// Deeper headings, like "### For the sauce", stay in the section above them.
+function recipeParts(body) {
+  const ingredients = [], steps = [];
+  let section = null, depth = 0;
+  const text = s => plain(String(s).replace(/\\([!-\/:-@\[-`{-~])/g, '$1'));
+  for (const t of marked.lexer(stripComments(body))) {
+    if (t.type === 'heading') {
+      const kind = /ingredient/i.test(t.text) ? ingredients : /step|instruction|direction|method/i.test(t.text) ? steps : null;
+      if (kind) { section = kind; depth = t.depth; }
+      else if (t.depth <= depth) section = null;
+    } else if (t.type === 'list' && section) {
+      for (const item of t.items) { const s = text(item.text); if (s) section.push(s); }
+    }
+  }
+  return { ingredients, steps };
+}
+
+// "1 hr 30 min" -> "PT1H30M". Anything less clear-cut gives ''.
+function duration(s) {
+  const t = String(s || '').toLowerCase();
+  const hours = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(?:h|hrs?|hours?)\b/g)], mins = [...t.matchAll(/(\d+)\s*(?:m|mins?|minutes?)\b/g)];
+  if (hours.length > 1 || mins.length > 1 || (!hours.length && !mins.length)) return '';
+  const total = Math.round((hours.length ? parseFloat(hours[0][1]) * 60 : 0) + (mins.length ? parseInt(mins[0][1], 10) : 0));
+  if (!total) return '';
+  return `PT${Math.floor(total / 60) ? Math.floor(total / 60) + 'H' : ''}${total % 60 ? (total % 60) + 'M' : ''}`;
+}
+
+function recipeMeta(site, r) {
+  const d = r.data, at = `/cookbook/${r.slug}.html`;
+  const { ingredients, steps } = recipeParts(r.body);
+  const blurb = plain(r.body.split(/^#{1,6}\s/m)[0]);
+  const counts = [ingredients.length && `${ingredients.length} ingredients`, steps.length && `${steps.length} steps`].filter(Boolean).join(', ');
+  const description = blurb
+    ? clip(`${r.title}, from ${site.fullName}'s cookbook. ${blurb}`)
+    : clip(`How to make ${r.title}, from ${site.fullName}'s cookbook.${d.serves ? ` Serves ${d.serves}.` : ''}${counts ? ` ${counts}.` : ''}`);
+  const image = d.photo ? src(d.photo, site.url + '/') : '';
+  const time = duration(d.time);
+  const recipe = {
+    '@context': 'https://schema.org',
+    '@type': 'Recipe',
+    name: r.title,
+    url: site.url + at,
+    description,
+    ...(image ? { image: [image] } : {}),
+    ...(r.category ? { recipeCategory: r.category } : {}),
+    ...(d.serves ? { recipeYield: String(d.serves) } : {}),
+    ...(time ? { totalTime: time } : {}),
+    ...(ingredients.length ? { recipeIngredient: ingredients } : {}),
+    ...(steps.length ? { recipeInstructions: steps.map(text => ({ '@type': 'HowToStep', text })) } : {}),
+  };
+  const trail = [[site.fullName, '/'], ['Cookbook', '/cookbook/'], ...(r.category ? [[r.category, `/cookbook/#cat-${slugify(r.category)}`]] : []), [r.title, at]];
+  return meta(site, { at, title: `${r.title}, from ${site.fullName}'s cookbook`, description, image, imageAlt: r.title, type: 'article', jsonld: [recipe, breadcrumbs(site, trail)] });
+}
+
+const sitemap = (site, paths) => `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${paths.map(at => `<url><loc>${esc(site.url + at)}</loc></url>`).join('\n')}
+</urlset>
+`;
+
+const robots = site => `User-agent: *
+Allow: /
+
+Sitemap: ${site.url}/sitemap.xml
+`;
 
 function themeCSS(site, rel) {
   const color = /^#?[0-9a-f]{3,8}$/i.test(site.bgColor) ? (site.bgColor.startsWith('#') ? site.bgColor : '#' + site.bgColor) : '#030304';
@@ -676,6 +803,7 @@ const [tplIndex, tplPage] = await Promise.all([
 
 const shared = rel => ({
   rel,
+  home: rel || './',
   theme: themeCSS(site, rel),
   effect: site.effect,
   name: esc(site.name),
@@ -686,15 +814,22 @@ const shared = rel => ({
   github: esc(site.github),
   letterboxd: esc(site.letterboxd),
   year: String(NOW.getUTCFullYear()),
-  recipes_nav: recipes.length ? `<a href="${rel}cookbook/index.html">Recipes</a>` : '',
-  recipes_viewmy: recipes.length ? ` <span aria-hidden="true">/</span> <a href="${rel}cookbook/index.html">Recipes</a>` : '',
+  recipes_nav: recipes.length ? `<a href="${rel}cookbook/">Recipes</a>` : '',
+  recipes_viewmy: recipes.length ? ` <span aria-hidden="true">/</span> <a href="${rel}cookbook/">Recipes</a>` : '',
 });
 const hide = cond => (cond ? '' : 'hidden');
 
 const onProfile = shown.slice(0, site.postsOnProfile);
 const indexHtml = fill(tplIndex, {
   ...shared(''),
-  portrait: site.portrait ? `<img src="${esc(thumb(site.portrait, 320, ''))}" alt="${esc(site.fullName)}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'no-photo',textContent:'No photo'}))">` : '<span class="no-photo">No photo</span>',
+  meta: meta(site, {
+    at: '/',
+    title: `${site.fullName}'s profile`,
+    description: site.description || clip([`${site.fullName}${site.location ? ` in ${site.location}` : ''}`, site.headline, plain(introSrc)].map(sentence).filter(Boolean).join(' ')),
+    type: 'profile',
+    jsonld: [profileLD(site)],
+  }),
+  portrait: site.portrait ? `<img src="${esc(thumb(site.portrait, 320, ''))}" alt="${esc(site.fullName)}" fetchpriority="high" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'no-photo',textContent:'No photo'}))">` : '<span class="no-photo">No photo</span>',
   headline: esc(site.headline),
   location: esc(site.location),
   weather: site.weather ? `data-lat="${site.weather.lat}" data-lon="${site.weather.lon}"` : 'hidden',
@@ -718,8 +853,8 @@ const indexHtml = fill(tplIndex, {
   intro: md(introSrc, ''),
   meet: meetSrc.trim() ? `<h3>Who I'd like to meet:</h3>${md(meetSrc, '')}` : '',
   posts: onProfile.length ? onProfile.map(n => renderPost(n, '')).join('\n') : '<p class="empty">No posts yet.</p>',
-  posts_more: shown.length > onProfile.length ? `<p class="viewall"><a href="posts/index.html">See older posts</a></p>` : '',
-  friends: renderFriends(friends, '') + (friends.length > 8 ? `<p class="viewall"><a href="friends/index.html">View all ${friends.length} friends</a></p>` : ''),
+  posts_more: shown.length > onProfile.length ? `<p class="viewall"><a href="posts/">See older posts</a></p>` : '',
+  friends: renderFriends(friends, '') + (friends.length > 8 ? `<p class="viewall"><a href="friends/">View all ${friends.length} friends</a></p>` : ''),
   friend_count: String(friends.length),
   friends_box: hide(friends.length),
   made: renderMade(made, stats, ''),
@@ -736,8 +871,8 @@ const indexHtml = fill(tplIndex, {
   comment_alt: commentsRepo ? ` <span class="alt">· No GitHub? <a href="${esc(commentMail)}">Email it</a></span>` : '',
 });
 
-const page = (rel, title, crumbs, body) => fill(tplPage, { ...shared(rel), page_title: esc(title), crumbs, body });
-const crumb = (rel, ...parts) => `<a href="${rel}index.html">${esc(site.name)}'s profile</a> &gt; ${parts.join(' &gt; ')}`;
+const page = (rel, title, crumbs, body, head) => fill(tplPage, { ...shared(rel), page_title: esc(title), crumbs, body, meta: head });
+const crumb = (rel, ...parts) => `<a href="${rel || './'}">${esc(site.name)}'s profile</a> &gt; ${parts.join(' &gt; ')}`;
 
 await rm(OUT, { recursive: true, force: true });
 await mkdir(path.join(OUT, 'posts'), { recursive: true });
@@ -747,12 +882,14 @@ if (friends.length > 8) await mkdir(path.join(OUT, 'friends'), { recursive: true
 const writes = [
   writeFile(path.join(OUT, 'index.html'), indexHtml),
   writeFile(path.join(OUT, 'posts', 'index.html'), page('../', `${site.fullName}'s posts`, crumb('../', 'Posts'),
-    `<h1>${esc(site.name)}'s Posts <a class="sub" href="feed.xml">Subscribe</a></h1><section class="box posts-all">${shown.map(n => renderPost(n, '../')).join('\n') || '<p class="empty">No posts yet.</p>'}</section>`)),
+    `<h1>${esc(site.name)}'s Posts <a class="sub" href="feed.xml">Subscribe</a></h1><section class="box posts-all">${shown.map(n => renderPost(n, '../')).join('\n') || '<p class="empty">No posts yet.</p>'}</section>`,
+    meta(site, { at: '/posts/', title: `${site.fullName}'s posts`, description: `Everything ${site.fullName} has posted, newest first.`, jsonld: [breadcrumbs(site, [[site.fullName, '/'], ['Posts', '/posts/']])] }))),
   writeFile(path.join(OUT, 'posts', 'feed.xml'), feed(site, shown)),
   writeFile(path.join(OUT, 'cookbook', 'index.html'), page('../', `${site.fullName}'s cookbook`, crumb('../', 'Cookbook'),
-    `<h1>${esc(site.name)}'s Cookbook</h1><section class="box cookbook-all">${recipes.length ? renderCookbook(recipes, '../') : '<p class="empty">No recipes yet.</p>'}</section>`)),
-  ...recipes.map(r => writeFile(path.join(OUT, 'cookbook', `${r.slug}.html`), page('../', `${r.title}, from ${site.name}'s cookbook`,
-    crumb('../', `<a href="index.html">Cookbook</a>`, ...(r.category ? [`<a href="index.html#cat-${esc(slugify(r.category))}">${esc(r.category)}</a>`] : []), esc(r.title)), renderRecipe(r, '../')))),
+    `<h1>${esc(site.name)}'s Cookbook</h1><section class="box cookbook-all">${recipes.length ? renderCookbook(recipes, '../') : '<p class="empty">No recipes yet.</p>'}</section>`,
+    meta(site, { at: '/cookbook/', title: `${site.fullName}'s cookbook`, description: clip(`${recipes.length} recipes from ${site.fullName}'s cookbook.${categoriesOf(recipes).filter(Boolean).length ? ' ' + categoriesOf(recipes).filter(Boolean).join(' · ') : ''}`), jsonld: [breadcrumbs(site, [[site.fullName, '/'], ['Cookbook', '/cookbook/']])] }))),
+  ...recipes.map(r => writeFile(path.join(OUT, 'cookbook', `${r.slug}.html`), page('../', `${r.title}, from ${site.fullName}'s cookbook`,
+    crumb('../', `<a href="./">Cookbook</a>`, ...(r.category ? [`<a href="./#cat-${esc(slugify(r.category))}">${esc(r.category)}</a>`] : []), esc(r.title)), renderRecipe(r, '../'), recipeMeta(site, r)))),
   cp(path.join(ROOT, 'template', 'style.css'), path.join(OUT, 'style.css')),
   cp(path.join(ROOT, 'template', 'site.js'), path.join(OUT, 'site.js')),
   cp(path.join(ROOT, 'template', 'favicon.svg'), path.join(OUT, 'favicon.svg')),
@@ -762,7 +899,20 @@ const writes = [
   cp(path.join(ROOT, 'assets'), path.join(OUT, 'assets'), { recursive: true }),
 ];
 if (friends.length > 8) writes.push(writeFile(path.join(OUT, 'friends', 'index.html'), page('../', `${site.fullName}'s friends`, crumb('../', 'Friends'),
-  `<h1>${esc(site.name)}'s Friends</h1><section class="box friends-all"><p class="count">${esc(site.name)} has <strong>${friends.length}</strong> friends.</p>${renderFriends(friends, '../', Infinity)}</section>`)));
+  `<h1>${esc(site.name)}'s Friends</h1><section class="box friends-all"><p class="count">${esc(site.name)} has <strong>${friends.length}</strong> friends.</p>${renderFriends(friends, '../', Infinity)}</section>`,
+  meta(site, { at: '/friends/', title: `${site.fullName}'s friends`, description: `All ${friends.length} of ${site.fullName}'s friends.`, jsonld: [breadcrumbs(site, [[site.fullName, '/'], ['Friends', '/friends/']])] }))));
+// For search engines: robots.txt points them at the sitemap, which lists
+// every page by its canonical address. An empty Posts page stays out of it.
+writes.push(
+  writeFile(path.join(OUT, 'robots.txt'), robots(site)),
+  writeFile(path.join(OUT, 'sitemap.xml'), sitemap(site, [
+    '/',
+    ...(shown.length ? ['/posts/'] : []),
+    '/cookbook/',
+    ...recipes.map(r => `/cookbook/${r.slug}.html`),
+    ...(friends.length > 8 ? ['/friends/'] : []),
+  ])),
+);
 writes.push(buildMedia());
 await Promise.all(writes);
 

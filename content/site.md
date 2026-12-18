@@ -7,6 +7,7 @@ portrait: avatar.jpg
 github: tucktuckg00se
 letterboxd: tucktuckg00se
 headline: More of an artist than an engineer, but in a lot of ways kind of both.
+description: 
 location: Wenatchee, WA
 weather: 47.42, -120.31
 mood: tinkering
@@ -38,6 +39,9 @@ Site settings.
   paste the ones you like into content/comments. "github" makes it open a
   GitHub issue form instead; a comment shows up once you add the "approved"
   label to its issue (at the next daily build). See the README.
+- description: the blurb search engines and link previews show for your
+  profile. It never shows on the page. Leave it empty and the site writes one
+  from your name, location, headline and About me.
 - details: one per line, as "Label | Value".
 - background_effect: "stars" for layers of pixel stars drifting sideways with
   the odd shooting star, "pixels" for little square specks slowly drifting up,
