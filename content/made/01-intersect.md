@@ -3,7 +3,7 @@ short: INTERSECT
 title: INTERSECT
 order: 1
 github: tucktuckg00se/INTERSECT
-link: https://github.com/tucktuckg00se/INTERSECT
+link: https://tuckyes.gumroad.com/l/INTERSECT
 link_text: Get it here.
 images:
   - intersect.png | The INTERSECT sampler plugin
